@@ -1290,7 +1290,6 @@ h3 {
 }
 
 body {
-  counter-reset: section;
   background:
     linear-gradient(var(--grid-line) 1px, transparent 1px) 0 0 / 44px 44px,
     linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) 0 0 / 44px 44px,
@@ -1341,18 +1340,6 @@ h3 {
 
 .brand-bracket:last-child {
   margin-left: 4px;
-}
-
-/* Numbered section labels: 01 // PROFILE */
-.section-label::before {
-  counter-increment: section;
-  content: counter(section, decimal-leading-zero) " // ";
-  color: var(--muted);
-}
-
-.eyebrow::before {
-  content: "$ ";
-  color: var(--muted);
 }
 
 /* Blinking cursor after the name */
