@@ -229,7 +229,8 @@ if (supportsHover) {
     const cardImage = card.querySelector("img");
 
     card.addEventListener("mouseenter", () => {
-      card.style.transition = "none";
+      clearTimeout(card.tiltResetTimer);
+      card.style.transition = "opacity 0.6s ease, border-color 0.2s ease, box-shadow 0.3s ease";
     });
 
     card.addEventListener("mousemove", (event) => {
@@ -242,7 +243,7 @@ if (supportsHover) {
       const rotateY = ((x - centerX) / centerX) * maxTilt;
 
       card.style.transform =
-        `perspective(1000px) translateY(${maxLift}px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale3d(1.02, 1.02, 1.02)`;
+        `perspective(1000px) translateY(${maxLift}px) rotateX(calc(var(--lean, 0deg) * 0.4 + ${rotateX}deg)) rotateY(${rotateY}deg) scale3d(1.02, 1.02, 1.02)`;
 
       if (cardImage) {
         cardImage.style.transform = `translateZ(24px) scale(1.05)`;
@@ -255,6 +256,11 @@ if (supportsHover) {
       if (cardImage) {
         cardImage.style.transform = "";
       }
+      // Hand transitions back to the stylesheet once the card has settled
+      clearTimeout(card.tiltResetTimer);
+      card.tiltResetTimer = setTimeout(() => {
+        card.style.transition = "";
+      }, 550);
     });
   });
 }
@@ -385,16 +391,29 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
 
   root.classList.add("js-reveal");
 
+  // --- Remember scroll direction so things enter from the right side ---
+  let lastScrollY = window.scrollY;
+  window.addEventListener("scroll", () => {
+    const y = window.scrollY;
+    if (Math.abs(y - lastScrollY) > 2) {
+      root.classList.toggle("is-scrolling-up", y < lastScrollY);
+      lastScrollY = y;
+    }
+  }, { passive: true });
+
   // --- Text decode effect for section labels ---
   const glyphs = "01<>/\\[]{}#*+=-_";
 
   function decode(el) {
     if (!el.dataset.text) el.dataset.text = el.textContent;
     const finalText = el.dataset.text;
+    const runId = (Number(el.dataset.decodeRun) || 0) + 1;
+    el.dataset.decodeRun = runId;
     const duration = 700;
     const start = performance.now();
 
     function frame(now) {
+      if (Number(el.dataset.decodeRun) !== runId) return; // a newer run took over
       const progress = Math.min((now - start) / duration, 1);
       const settled = Math.floor(progress * finalText.length);
       let output = finalText.slice(0, settled);
@@ -410,61 +429,516 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
     requestAnimationFrame(frame);
   }
 
-  // --- Observer: reveal with a stagger between siblings that enter together ---
-  function reveal(el, delay) {
+  // --- Observer: animate in on enter, reset on leave, so it replays every time ---
+  const decodeTimers = new WeakMap();
+
+  function show(el, delay) {
     el.style.setProperty("--reveal-delay", `${delay}ms`);
     el.classList.add("is-visible");
+  }
 
-    // Hand transitions back to the element's own hover styles once it's in
-    setTimeout(() => {
-      el.classList.remove("reveal", "reveal-left", "reveal-right", "reveal-scale", "reveal-pop");
-      el.style.removeProperty("--reveal-delay");
-    }, delay + 1700);
+  function hide(el) {
+    el.style.setProperty("--reveal-delay", "0ms");
+    el.classList.remove("is-visible");
   }
 
   const observer = new IntersectionObserver((entries) => {
     const batchCount = new Map();
 
-    entries
-      .filter((entry) => entry.isIntersecting)
-      .forEach((entry) => {
-        const el = entry.target;
-        const parent = el.parentElement;
-        const order = batchCount.get(parent) || 0;
-        batchCount.set(parent, order + 1);
+    entries.forEach((entry) => {
+      const el = entry.target;
+      const isLabel = el.classList.contains("section-label");
+      const heading = isLabel && el.nextElementSibling && el.nextElementSibling.matches("h2.reveal")
+        ? el.nextElementSibling
+        : null;
 
-        const step = el.classList.contains("reveal-pop") ? 45 : 110;
-        const delay = Math.min(order, 8) * step + Number(el.dataset.revealDelay || 0);
-        reveal(el, delay);
-        observer.unobserve(el);
+      // Fully off screen: reset so it animates again next time
+      if (!entry.isIntersecting) {
+        hide(el);
+        if (heading) hide(heading);
+        if (isLabel) clearTimeout(decodeTimers.get(el));
+        return;
+      }
 
-        if (el.classList.contains("section-label")) {
-          setTimeout(() => decode(el), delay);
+      if (entry.intersectionRatio < 0.12 || el.classList.contains("is-visible")) return;
 
-          // The heading starts fully clipped (invisible to the observer),
-          // so it follows its label in instead of being observed itself.
-          const heading = el.nextElementSibling;
-          if (heading && heading.matches("h2.reveal")) {
-            reveal(heading, delay + 140);
-          }
-        }
-      });
-  }, { threshold: 0.12, rootMargin: "0px 0px -8% 0px" });
+      const parent = el.parentElement;
+      const order = batchCount.get(parent) || 0;
+      batchCount.set(parent, order + 1);
+
+      const step = el.classList.contains("reveal-pop") ? 45 : 110;
+      const delay = Math.min(order, 8) * step + Number(el.dataset.revealDelay || 0);
+      show(el, delay);
+
+      if (isLabel) {
+        clearTimeout(decodeTimers.get(el));
+        decodeTimers.set(el, setTimeout(() => decode(el), delay));
+        // The heading starts fully clipped (invisible to the observer),
+        // so it follows its label in instead of being observed itself.
+        if (heading) show(heading, delay + 140);
+      }
+    });
+  }, { threshold: [0, 0.12] });
 
   document.querySelectorAll(".reveal:not(h2)").forEach((el) => observer.observe(el));
+})();
 
-  // --- Re-animate project cards when switching the filter ---
-  document.querySelectorAll(".project-filter button").forEach((button) => {
+/* ===========================
+   3D PROJECT GALLERY
+   Cards lean back in 3D depending on where they sit on screen,
+   and a light glare follows the mouse on hover.
+   =========================== */
+
+(() => {
+  const cards = document.querySelectorAll(".portfolio-project-card");
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const maxLean = 14; // degrees
+  let ticking = false;
+
+  function updateLean() {
+    ticking = false;
+    if (document.documentElement.classList.contains("has-gallery3d")) return;
+    const viewH = window.innerHeight;
+
+    cards.forEach((card) => {
+      if (card.classList.contains("hidden")) return;
+      const rect = card.getBoundingClientRect();
+      if (rect.bottom < -100 || rect.top > viewH + 100) return;
+
+      // -1 at the top of the screen, 0 in the middle, 1 at the bottom
+      const offset = (rect.top + rect.height / 2 - viewH / 2) / (viewH / 2);
+      const lean = Math.max(-1, Math.min(1, offset)) * maxLean;
+      card.style.setProperty("--lean", `${lean.toFixed(2)}deg`);
+    });
+
+    ticking = false;
+  }
+
+  if (!reduceMotion) {
+    const requestLean = () => {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(updateLean);
+      }
+    };
+
+    window.addEventListener("scroll", requestLean, { passive: true });
+    window.addEventListener("resize", requestLean);
+    document.querySelectorAll(".project-filter button").forEach((button) => {
+      button.addEventListener("click", () => requestAnimationFrame(updateLean));
+    });
+    updateLean();
+  }
+
+  // Glare that follows the cursor
+  cards.forEach((card) => {
+    card.addEventListener("mousemove", (event) => {
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty("--glare-x", `${((event.clientX - rect.left) / rect.width) * 100}%`);
+      card.style.setProperty("--glare-y", `${((event.clientY - rect.top) / rect.height) * 100}%`);
+    });
+  });
+})();
+
+/* ===========================
+   3D SCENES
+   1) Projects: cards float in 3D space and scrolling flies you through them.
+   2) Tools: tiles line the walls of a corridor you walk down as you scroll.
+   The original grid and marquee stay in the HTML as the fallback
+   (no JS, or "reduce motion" turned on).
+   =========================== */
+
+(() => {
+  const root = document.documentElement;
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduceMotion || !CSS.supports("transform-style", "preserve-3d")) return;
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  // How far the page has scrolled through a tall scene: 0 at its top, 1 at its end
+  function sceneProgress(scene) {
+    const rect = scene.getBoundingClientRect();
+    const total = rect.height - window.innerHeight;
+    return total > 0 ? clamp(-rect.top / total, 0, 1) : 0;
+  }
+
+  function hudMarkup(hint) {
+    return `
+      <div class="scene-hud scene-hud-bottom">
+        <span class="scene-hint">${hint}</span>
+        <span class="scene-now"><span class="scene-count"></span><strong class="scene-title"></strong></span>
+      </div>`;
+  }
+
+  const pad = (n) => String(n).padStart(2, "0");
+
+  // Mouse "look around" shared by both scenes
+  let lookX = 0;
+  let lookY = 0;
+  let targetLookX = 0;
+  let targetLookY = 0;
+  window.addEventListener("pointermove", (event) => {
+    if (event.pointerType !== "mouse") return;
+    targetLookX = (event.clientX / window.innerWidth - 0.5) * 2;
+    targetLookY = (event.clientY / window.innerHeight - 0.5) * 2;
+  }, { passive: true });
+
+  /* ---------- 1) FLOATING PROJECT GALLERY ---------- */
+
+  const projectsSection = document.querySelector("#projects");
+  const grid = projectsSection.querySelector(".portfolio-project-grid");
+  const filterBar = projectsSection.querySelector(".project-filter");
+
+  const projects = [...grid.querySelectorAll(".portfolio-project-card")].map((card) => ({
+    category: card.dataset.category,
+    title: card.querySelector("h3").textContent.trim(),
+    images: [...card.querySelectorAll("img")].map((img) => ({ src: img.src, alt: img.alt })),
+    details: card.querySelector("details"),
+  }));
+
+  const gallery = document.createElement("div");
+  gallery.className = "g3d";
+  gallery.innerHTML = `
+    <div class="g3d-stage">
+      <div class="g3d-world"></div>
+      <div class="scene-hud scene-hud-top"></div>
+      ${hudMarkup("Scroll to fly through &darr;")}
+    </div>`;
+  grid.before(gallery);
+  gallery.querySelector(".scene-hud-top").append(filterBar);
+
+  const gStage = gallery.querySelector(".g3d-stage");
+  const gWorld = gallery.querySelector(".g3d-world");
+  const gCount = gallery.querySelector(".scene-count");
+  const gTitle = gallery.querySelector(".scene-title");
+
+  // Hand-picked scatter so cards never stack straight down the middle
+  const SCATTER = [
+    [-0.72, -0.35, 24, -6], [0.62, 0.3, -20, 8], [-0.3, 0.55, 14, -4], [0.82, -0.5, -26, 6],
+    [-0.6, 0.12, 18, -8], [0.38, -0.28, -14, 4], [-0.88, 0.45, 28, -6], [0.66, -0.1, -22, 8],
+  ];
+  const CARD_SPACING = 500;
+  let cards = [];
+  let galleryCam = 0;
+
+  function layoutGallery() {
+    const mobile = window.innerWidth < 700;
+    const spreadX = mobile ? window.innerWidth * 0.17 : Math.min(window.innerWidth * 0.34, 540);
+    const spreadY = Math.min(window.innerHeight * 0.24, 230);
+
+    cards.forEach((card) => {
+      const [x, y, ry, rx] = SCATTER[card.index % SCATTER.length];
+      card.x = x * spreadX;
+      card.y = y * spreadY;
+      card.ry = ry * (mobile ? 0.6 : 1);
+      card.rx = rx;
+    });
+  }
+
+  function buildGallery(category) {
+    gWorld.innerHTML = "";
+    cards = projects
+      .filter((project) => project.category === category)
+      .map((project, index) => {
+        const el = document.createElement("button");
+        el.type = "button";
+        el.className = "g3d-card";
+        el.style.animationDelay = `${-index * 1.7}s`;
+        el.setAttribute("aria-label", `Open project: ${project.title}`);
+
+        const img = document.createElement("img");
+        img.src = project.images[0].src;
+        img.alt = "";
+        img.draggable = false;
+
+        const caption = document.createElement("span");
+        caption.className = "g3d-card-caption";
+        caption.innerHTML = `<span class="g3d-card-index">${pad(index + 1)}</span><span class="g3d-card-title"></span>`;
+        caption.querySelector(".g3d-card-title").textContent = project.title;
+
+        el.append(img, caption);
+        el.addEventListener("click", () => openProject(project, el));
+        gWorld.append(el);
+
+        return { el, project, index, z: -index * CARD_SPACING - 420 };
+      });
+
+    gallery.style.setProperty("--scene-count", cards.length);
+    layoutGallery();
+  }
+
+  function renderGallery() {
+    const travel = Math.max(cards.length - 1, 1) * CARD_SPACING + 220;
+    galleryCam = lerp(galleryCam, sceneProgress(gallery) * travel, 0.09);
+    gStage.style.perspectiveOrigin = `${50 + lookX * 8}% ${50 + lookY * 8}%`;
+
+    let focus = null;
+    let focusDistance = Infinity;
+
+    cards.forEach((card) => {
+      const z = card.z + galleryCam;
+      const opacity = Math.min(clamp((z + 3600) / 1200, 0, 1), clamp((420 - z) / 320, 0, 1));
+
+      card.el.style.transform =
+        `translate(-50%, -50%) translate3d(${card.x}px, ${card.y}px, ${z}px) rotateY(${card.ry}deg) rotateX(${card.rx}deg)`;
+      card.el.style.opacity = opacity.toFixed(3);
+      card.el.style.visibility = opacity < 0.01 ? "hidden" : "visible";
+      card.el.style.pointerEvents = opacity > 0.55 ? "auto" : "none";
+      card.el.tabIndex = opacity > 0.55 ? 0 : -1;
+
+      const distance = Math.abs(z + 260);
+      if (opacity > 0.4 && distance < focusDistance) {
+        focusDistance = distance;
+        focus = card;
+      }
+    });
+
+    if (focus) {
+      gCount.textContent = `${pad(focus.index + 1)} / ${pad(cards.length)}`;
+      gTitle.textContent = focus.project.title;
+    }
+  }
+
+  filterBar.querySelectorAll("button").forEach((button) => {
     button.addEventListener("click", () => {
-      let index = 0;
-      document.querySelectorAll(".portfolio-project-card").forEach((card) => {
-        card.classList.remove("filter-in");
-        if (card.classList.contains("hidden") || card.classList.contains("reveal")) return;
-        void card.offsetWidth; // restart the animation
-        card.style.setProperty("--filter-delay", `${Math.min(index, 8) * 70}ms`);
-        card.classList.add("filter-in");
-        index += 1;
+      buildGallery(button.dataset.filter);
+      const top = gallery.getBoundingClientRect().top + window.scrollY;
+      if (window.scrollY > top) window.scrollTo({ top, behavior: "instant" });
+      galleryCam = 0;
+    });
+  });
+
+  const activeFilter = filterBar.querySelector("button.active") || filterBar.querySelector("button");
+  buildGallery(activeFilter.dataset.filter);
+
+  /* Project detail panel */
+  const modal = document.createElement("div");
+  modal.className = "g3d-modal";
+  modal.setAttribute("aria-hidden", "true");
+  modal.innerHTML = `
+    <div class="g3d-modal-panel" role="dialog" aria-modal="true" aria-labelledby="g3dModalTitle">
+      <button class="g3d-modal-close" type="button" aria-label="Close project">Close &times;</button>
+      <div class="g3d-modal-media">
+        <button class="g3d-modal-image" type="button" aria-label="View photo full screen"><img alt=""></button>
+        <div class="g3d-modal-thumbs"></div>
+      </div>
+      <div class="g3d-modal-body">
+        <p class="g3d-modal-kicker"></p>
+        <h3 id="g3dModalTitle"></h3>
+        <div class="g3d-modal-details"></div>
+      </div>
+    </div>`;
+  document.body.append(modal);
+
+  const modalImageButton = modal.querySelector(".g3d-modal-image");
+  const modalImage = modalImageButton.querySelector("img");
+  const modalThumbs = modal.querySelector(".g3d-modal-thumbs");
+  const modalClose = modal.querySelector(".g3d-modal-close");
+  let modalProject = null;
+  let modalIndex = 0;
+  let returnFocus = null;
+
+  function showModalImage(index) {
+    modalIndex = index;
+    const image = modalProject.images[index];
+    modalImage.src = image.src;
+    modalImage.alt = image.alt;
+    modalThumbs.querySelectorAll("button").forEach((thumb, i) => thumb.classList.toggle("active", i === index));
+  }
+
+  function openProject(project, trigger) {
+    modalProject = project;
+    returnFocus = trigger;
+
+    modal.querySelector(".g3d-modal-kicker").textContent =
+      project.category === "web-design" ? "Web Design" : "Embedded System";
+    modal.querySelector("h3").textContent = project.title;
+
+    const details = modal.querySelector(".g3d-modal-details");
+    details.innerHTML = "";
+    const copy = project.details.cloneNode(true);
+    copy.querySelector("summary")?.remove();
+    details.append(...copy.childNodes);
+
+    modalThumbs.innerHTML = "";
+    if (project.images.length > 1) {
+      project.images.forEach((image, i) => {
+        const thumb = document.createElement("button");
+        thumb.type = "button";
+        thumb.setAttribute("aria-label", `Show photo ${i + 1}`);
+        thumb.innerHTML = `<img src="${image.src}" alt="">`;
+        thumb.addEventListener("click", () => showModalImage(i));
+        modalThumbs.append(thumb);
+      });
+    }
+    showModalImage(0);
+
+    modal.classList.add("show");
+    modal.setAttribute("aria-hidden", "false");
+    document.body.classList.add("modal-open");
+    modalClose.focus({ preventScroll: true });
+  }
+
+  function closeProject() {
+    if (!modal.classList.contains("show")) return;
+    modal.classList.remove("show");
+    modal.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("modal-open");
+    returnFocus?.focus({ preventScroll: true });
+  }
+
+  modalClose.addEventListener("click", closeProject);
+  modal.addEventListener("click", (event) => {
+    if (event.target === modal) closeProject();
+  });
+  modalImageButton.addEventListener("click", () => {
+    openImageViewer(modalProject.images, modalIndex);
+  });
+  // Capture phase, so an open full-screen photo closes first on Escape
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || document.querySelector("#imageViewer.show")) return;
+    closeProject();
+  }, true);
+
+  /* ---------- 2) TOOLS CORRIDOR ---------- */
+
+  const toolsSection = document.querySelector("#tools");
+  const marquee = toolsSection.querySelector(".tools-marquee-group");
+  const seen = new Set();
+  const toolItems = [...marquee.querySelectorAll(".tool-item")].filter((item) => {
+    const name = item.querySelector("span")?.textContent.trim();
+    if (!name || seen.has(name)) return false;
+    seen.add(name);
+    return true;
+  });
+
+  const corridor = document.createElement("div");
+  corridor.className = "corridor";
+  corridor.innerHTML = `
+    <div class="corridor-stage">
+      <div class="corridor-floor" aria-hidden="true"></div>
+      <div class="corridor-world"></div>
+      ${hudMarkup("Scroll to walk through &darr;")}
+    </div>`;
+  marquee.after(corridor);
+  corridor.style.setProperty("--scene-count", toolItems.length);
+
+  const cStage = corridor.querySelector(".corridor-stage");
+  const cWorld = corridor.querySelector(".corridor-world");
+  const cFloor = corridor.querySelector(".corridor-floor");
+  const cCount = corridor.querySelector(".scene-count");
+  const cTitle = corridor.querySelector(".scene-title");
+  const TILE_GAP = 330;
+  let corridorCam = 0;
+  const walls = [];
+
+  toolItems.forEach((item, index) => {
+    const tile = document.createElement("div");
+    tile.className = "corridor-tile";
+    const clone = item.cloneNode(true);
+
+    // Gradients inside cloned SVGs need their own ids to render
+    clone.querySelectorAll("[id]").forEach((node) => {
+      const oldId = node.id;
+      const newId = `${oldId}-corridor`;
+      node.id = newId;
+      clone.querySelectorAll("[fill], [stroke]").forEach((shape) => {
+        ["fill", "stroke"].forEach((attr) => {
+          const value = shape.getAttribute(attr);
+          if (value === `url(#${oldId})`) shape.setAttribute(attr, `url(#${newId})`);
+        });
       });
     });
+
+    tile.append(...clone.childNodes);
+    cWorld.append(tile);
+
+    const side = index % 2 === 0 ? -1 : 1;
+    const z = -index * TILE_GAP - 260;
+    walls.push({ el: tile, side, z, name: item.querySelector("span").textContent.trim(), index, kind: "tile" });
+
+    const bar = document.createElement("span");
+    bar.className = "corridor-bar";
+    cWorld.append(bar);
+    walls.push({ el: bar, side, z: z - TILE_GAP, kind: "bar" });
+  });
+
+  function renderCorridor() {
+    const mobile = window.innerWidth < 700;
+    const halfWidth = mobile ? window.innerWidth * 0.46 : Math.min(window.innerWidth * 0.34, 540);
+    const travel = (toolItems.length - 1) * TILE_GAP + 200;
+    corridorCam = lerp(corridorCam, sceneProgress(corridor) * travel, 0.09);
+    cStage.style.perspectiveOrigin = `${50 + lookX * 10}% ${48 + lookY * 8}%`;
+    cFloor.style.backgroundPosition = `50% ${corridorCam * 0.6}px`;
+
+    let focus = null;
+    let focusDistance = Infinity;
+
+    walls.forEach((item) => {
+      const z = item.z + corridorCam;
+      const opacity = Math.min(clamp((z + 4200) / 1500, 0, 1), clamp((520 - z) / 300, 0, 1));
+      const angle = -item.side * 72;
+
+      item.el.style.transform =
+        `translate(-50%, -50%) translate3d(${item.side * halfWidth}px, 0, ${z}px) rotateY(${angle}deg)`;
+      item.el.style.opacity = opacity.toFixed(3);
+      item.el.style.visibility = opacity < 0.01 ? "hidden" : "visible";
+
+      if (item.kind === "tile") {
+        const distance = Math.abs(z + 700);
+        if (opacity > 0.4 && distance < focusDistance) {
+          focusDistance = distance;
+          focus = item;
+        }
+      }
+    });
+
+    if (focus) {
+      cCount.textContent = `${pad(focus.index + 1)} / ${pad(toolItems.length)}`;
+      cTitle.textContent = focus.name;
+    }
+  }
+
+  /* ---------- Run each scene only while it's on screen ---------- */
+
+  root.classList.add("has-gallery3d", "has-corridor");
+
+  const scenes = [
+    { el: gallery, render: renderGallery, visible: false },
+    { el: corridor, render: renderCorridor, visible: false },
+  ];
+  let running = false;
+
+  function loop() {
+    lookX = lerp(lookX, targetLookX, 0.06);
+    lookY = lerp(lookY, targetLookY, 0.06);
+    const anyVisible = scenes.some((scene) => scene.visible);
+    scenes.forEach((scene) => {
+      if (scene.visible) scene.render();
+    });
+    running = anyVisible;
+    if (running) requestAnimationFrame(loop);
+  }
+
+  const sceneObserver = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      const scene = scenes.find((s) => s.el === entry.target);
+      scene.visible = entry.isIntersecting;
+    });
+    if (!running && scenes.some((scene) => scene.visible)) {
+      running = true;
+      requestAnimationFrame(loop);
+    }
+  }, { rootMargin: "200px 0px" });
+
+  scenes.forEach((scene) => {
+    scene.render();
+    sceneObserver.observe(scene.el);
+  });
+
+  window.addEventListener("resize", () => {
+    layoutGallery();
+    scenes.forEach((scene) => scene.render());
   });
 })();

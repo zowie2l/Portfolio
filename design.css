@@ -1626,13 +1626,25 @@ h1::after {
     translate 1.1s var(--ease-out-expo) var(--reveal-delay, 0ms),
     scale 1.1s var(--ease-out-expo) var(--reveal-delay, 0ms),
     filter 0.9s var(--ease-out-expo) var(--reveal-delay, 0ms),
-    clip-path 1.2s var(--ease-out-expo) var(--reveal-delay, 0ms);
+    clip-path 1.2s var(--ease-out-expo) var(--reveal-delay, 0ms),
+    transform 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.25s ease,
+    box-shadow 0.3s ease;
 }
 
 .js-reveal .reveal:not(.is-visible) {
   opacity: 0;
   translate: 0 38px;
   filter: blur(6px);
+}
+
+/* Scrolling back up: things drop in from above instead */
+.js-reveal.is-scrolling-up .reveal:not(.is-visible) {
+  translate: 0 -38px;
+}
+
+.js-reveal.is-scrolling-up .reveal-scale:not(.is-visible) {
+  translate: 0 -24px;
 }
 
 /* Variants */
@@ -1707,25 +1719,6 @@ h1::after {
   transform: scaleY(0);
 }
 
-/* Cards that appear when switching project filters */
-.portfolio-project-card.filter-in {
-  animation: filter-card-in 0.7s var(--ease-out-expo) both;
-  animation-delay: var(--filter-delay, 0ms);
-}
-
-@keyframes filter-card-in {
-  from {
-    opacity: 0;
-    translate: 0 26px;
-    scale: 0.96;
-  }
-  to {
-    opacity: 1;
-    translate: 0 0;
-    scale: 1;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .hero-text,
   .hero-panel,
@@ -1733,7 +1726,585 @@ h1::after {
     transform: none;
   }
 
-  .portfolio-project-card.filter-in {
-    animation: none;
+  .portfolio-project-card {
+    --lean: 0deg !important;
+  }
+}
+
+/* ===========================
+   3D PROJECT GALLERY
+   =========================== */
+
+.portfolio-project-grid {
+  perspective: 1200px;
+  perspective-origin: 50% 40%;
+}
+
+.portfolio-project-card {
+  position: relative;
+  transform: rotateX(var(--lean, 0deg));
+  transition:
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    box-shadow 0.3s ease;
+  box-shadow: 0 24px 50px rgba(2, 8, 23, 0.55);
+}
+
+.portfolio-project-card:hover {
+  transform: rotateX(var(--lean, 0deg)) translateY(-6px);
+}
+
+/* Cards flip up from below when they come into view */
+.js-reveal .portfolio-project-card.reveal:not(.is-visible) {
+  translate: 0 70px;
+  rotate: x 55deg;
+  scale: 0.9;
+  filter: none;
+}
+
+.js-reveal.is-scrolling-up .portfolio-project-card.reveal:not(.is-visible) {
+  translate: 0 -70px;
+  rotate: x -55deg;
+}
+
+.js-reveal .portfolio-project-card.reveal {
+  transition:
+    opacity 0.8s var(--ease-out-expo) var(--reveal-delay, 0ms),
+    translate 1.1s var(--ease-out-expo) var(--reveal-delay, 0ms),
+    rotate 1.2s var(--ease-out-expo) var(--reveal-delay, 0ms),
+    scale 1.1s var(--ease-out-expo) var(--reveal-delay, 0ms),
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    box-shadow 0.3s ease;
+}
+
+/* Light glare that follows the cursor */
+.portfolio-project-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle at var(--glare-x, 50%) var(--glare-y, 0%),
+    rgba(255, 255, 255, 0.16),
+    rgba(34, 211, 238, 0.06) 30%,
+    transparent 60%
+  );
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+.portfolio-project-card:hover::after {
+  opacity: 1;
+}
+
+/* Glowing edge on hover */
+.portfolio-project-card:hover {
+  box-shadow:
+    0 30px 80px rgba(34, 211, 238, 0.22),
+    0 0 0 1px rgba(34, 211, 238, 0.35);
+}
+
+/* ===========================
+   3D SCENES (shared)
+   =========================== */
+
+.has-gallery3d .portfolio-project-grid,
+.has-corridor .tools-marquee-group {
+  display: none;
+}
+
+/* Sticky scenes need the section not to clip as a scroll box */
+.has-corridor .tools-section {
+  overflow: visible;
+}
+
+.g3d,
+.corridor {
+  position: relative;
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+}
+
+.g3d-stage,
+.corridor-stage {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100svh;
+  overflow: hidden;
+}
+
+/* Soft vignette so far-away objects melt into the dark */
+.g3d-stage::after,
+.corridor-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: radial-gradient(ellipse at 50% 50%, transparent 45%, rgba(4, 8, 18, 0.75) 100%);
+  pointer-events: none;
+}
+
+.scene-hud {
+  position: absolute;
+  left: clamp(20px, 5vw, 72px);
+  right: clamp(20px, 5vw, 72px);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  pointer-events: none;
+}
+
+.scene-hud > * {
+  pointer-events: auto;
+}
+
+.scene-hud-top {
+  top: 96px;
+}
+
+.scene-hud-top .project-filter {
+  margin-top: 0;
+}
+
+.scene-hud-bottom {
+  bottom: 26px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.scene-hint {
+  animation: hint-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes hint-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.scene-now {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 14px;
+  text-align: right;
+}
+
+.scene-count {
+  color: var(--accent);
+}
+
+.scene-title {
+  color: white;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+/* ===========================
+   FLOATING PROJECT GALLERY
+   =========================== */
+
+.g3d {
+  height: calc(100vh + var(--scene-count, 6) * 38vh);
+  margin-top: 8px;
+}
+
+.g3d-stage {
+  perspective: 1000px;
+}
+
+.g3d-world {
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  transform-style: preserve-3d;
+}
+
+.g3d-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  width: clamp(210px, 24vw, 340px);
+  padding: 0;
+  overflow: hidden;
+  color: white;
+  font: inherit;
+  text-align: left;
+  background: #0b1426;
+  border: 1px solid rgba(34, 211, 238, 0.22);
+  border-radius: 12px;
+  box-shadow: 0 40px 80px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  will-change: transform, opacity;
+  animation: g3d-float 7s ease-in-out infinite;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+@keyframes g3d-float {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -16px;
+  }
+}
+
+/* Light sheen so each card reads like a bent panel catching light */
+.g3d-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, rgba(255, 255, 255, 0.16), transparent 38%, transparent 62%, rgba(0, 0, 0, 0.3));
+  pointer-events: none;
+}
+
+.g3d-card:hover,
+.g3d-card:focus-visible {
+  border-color: rgba(34, 211, 238, 0.7);
+  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.4), 0 30px 90px rgba(34, 211, 238, 0.3);
+  outline: none;
+}
+
+.g3d-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: #121c2f;
+}
+
+.g3d-card-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  border-top: 1px solid var(--line);
+}
+
+.g3d-card-index {
+  color: var(--accent);
+}
+
+.g3d-card-title {
+  font-weight: 700;
+}
+
+/* Project detail panel */
+body.modal-open {
+  overflow: hidden;
+}
+
+.g3d-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 84px 20px 24px;
+  background: rgba(2, 8, 23, 0.8);
+  backdrop-filter: blur(12px);
+  perspective: 1400px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.35s ease, visibility 0.35s ease;
+}
+
+.g3d-modal.show {
+  opacity: 1;
+  visibility: visible;
+}
+
+.g3d-modal-panel {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 28px;
+  width: min(1040px, 100%);
+  max-height: calc(100vh - 110px);
+  overflow: auto;
+  padding: 28px;
+  background:
+    linear-gradient(var(--accent), var(--accent)) left 10px top 10px / 16px 2px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) left 10px top 10px / 2px 16px no-repeat,
+    linear-gradient(var(--accent-2), var(--accent-2)) right 10px bottom 10px / 16px 2px no-repeat,
+    linear-gradient(var(--accent-2), var(--accent-2)) right 10px bottom 10px / 2px 16px no-repeat,
+    linear-gradient(180deg, rgba(10, 18, 34, 0.98), rgba(14, 24, 46, 0.97));
+  border: 1px solid rgba(34, 211, 238, 0.25);
+  border-radius: 16px;
+  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.6);
+  transform: rotateX(16deg) translateY(50px) scale(0.94);
+  transition: transform 0.6s var(--ease-out-expo);
+}
+
+.g3d-modal.show .g3d-modal-panel {
+  transform: none;
+}
+
+.g3d-modal-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  padding: 8px 14px;
+  color: white;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: rgba(6, 11, 22, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.g3d-modal-close:hover {
+  border-color: var(--accent);
+}
+
+.g3d-modal-image {
+  display: block;
+  width: 100%;
+  padding: 0;
+  background: #10192d;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.g3d-modal-image img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.g3d-modal-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.g3d-modal-thumbs button {
+  width: 72px;
+  padding: 0;
+  overflow: hidden;
+  background: #10192d;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  opacity: 0.6;
+  cursor: pointer;
+  transition: opacity 0.2s ease, border-color 0.2s ease;
+}
+
+.g3d-modal-thumbs button.active,
+.g3d-modal-thumbs button:hover {
+  opacity: 1;
+  border-color: var(--accent);
+}
+
+.g3d-modal-thumbs img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.g3d-modal-body {
+  padding-top: 26px;
+}
+
+.g3d-modal-kicker {
+  margin: 0 0 8px;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.g3d-modal-body h3 {
+  margin-bottom: 16px;
+  font-size: 1.6rem;
+}
+
+.g3d-modal-details p,
+.g3d-modal-details .project-role {
+  margin: 0;
+  color: var(--muted);
+}
+
+.g3d-modal-details .project-role {
+  padding-left: 18px;
+}
+
+/* ===========================
+   TOOLS CORRIDOR
+   =========================== */
+
+.corridor {
+  height: calc(100vh + var(--scene-count, 16) * 15vh);
+  margin-top: 8px;
+}
+
+.corridor-stage {
+  perspective: 700px;
+  background: radial-gradient(ellipse at 50% 48%, rgba(34, 211, 238, 0.14), transparent 40%);
+}
+
+/* Glowing grid floor that slides toward you as you walk */
+.corridor-floor {
+  position: absolute;
+  left: -50%;
+  right: -50%;
+  bottom: 0;
+  height: 52%;
+  background-image:
+    linear-gradient(rgba(34, 211, 238, 0.45) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(139, 92, 246, 0.35) 1px, transparent 1px);
+  background-size: 90px 90px;
+  transform: perspective(360px) rotateX(70deg);
+  transform-origin: 50% 100%;
+  mask-image: linear-gradient(to top, #000 0%, transparent 80%);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, transparent 80%);
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.corridor-world {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform-style: preserve-3d;
+}
+
+.corridor-tile {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  width: 230px;
+  height: 270px;
+  background:
+    linear-gradient(var(--accent), var(--accent)) left 10px top 10px / 16px 2px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) left 10px top 10px / 2px 16px no-repeat,
+    linear-gradient(var(--accent-2), var(--accent-2)) right 10px bottom 10px / 16px 2px no-repeat,
+    linear-gradient(var(--accent-2), var(--accent-2)) right 10px bottom 10px / 2px 16px no-repeat,
+    linear-gradient(180deg, rgba(14, 25, 47, 0.97), rgba(7, 13, 26, 0.97));
+  border: 1px solid rgba(34, 211, 238, 0.3);
+  border-radius: 12px;
+  box-shadow: inset 0 0 50px rgba(34, 211, 238, 0.08), 0 0 40px rgba(34, 211, 238, 0.08);
+  will-change: transform, opacity;
+}
+
+.corridor-tile img,
+.corridor-tile svg {
+  width: 92px;
+  height: 92px;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 24px rgba(34, 211, 238, 0.25));
+}
+
+.corridor-tile span {
+  color: white;
+  font-family: var(--mono);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.corridor-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 4px;
+  height: 230px;
+  background: linear-gradient(180deg, var(--accent), var(--accent-2));
+  border-radius: 2px;
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.7);
+  will-change: transform, opacity;
+}
+
+@media (max-width: 700px) {
+  .scene-hud-top {
+    top: 88px;
+  }
+
+  .scene-hud-top .project-filter {
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+
+  .scene-hud-top .project-filter .button {
+    width: auto;
+    min-width: 0;
+    flex: 1;
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 0.72rem;
+  }
+
+  .scene-hud-bottom {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 0.7rem;
+  }
+
+  .scene-now {
+    text-align: left;
+  }
+
+  .g3d-card {
+    width: min(58vw, 240px);
+  }
+
+  .corridor-stage {
+    perspective: 520px;
+  }
+
+  .corridor-tile {
+    width: 170px;
+    height: 210px;
+  }
+
+  .corridor-tile img,
+  .corridor-tile svg {
+    width: 70px;
+    height: 70px;
+  }
+
+  .g3d-modal {
+    padding: 70px 12px 14px;
+  }
+
+  .g3d-modal-panel {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    padding: 18px;
+    max-height: calc(100vh - 84px);
+  }
+
+  .g3d-modal-body {
+    padding-top: 0;
   }
 }
