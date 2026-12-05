@@ -313,3 +313,158 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
     summary.textContent = details.open ? "Hide Details" : "View Details";
   });
 });
+
+/* ===========================
+   SCROLL TRANSITIONS
+   Reveal-on-scroll, progress bar, header shrink, hero parallax,
+   and a short "decode" effect on the section labels.
+   =========================== */
+
+(() => {
+  const root = document.documentElement;
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // --- Progress bar + header shrink + hero parallax (one rAF-throttled handler) ---
+  const progressBar = document.createElement("div");
+  progressBar.className = "scroll-progress";
+  progressBar.setAttribute("aria-hidden", "true");
+  document.body.prepend(progressBar);
+
+  const header = document.querySelector(".site-header");
+  const hero = document.querySelector(".hero");
+  let ticking = false;
+
+  function onScrollFrame() {
+    const scrollY = window.scrollY;
+    const maxScroll = root.scrollHeight - window.innerHeight;
+    progressBar.style.setProperty("--scroll-progress", maxScroll > 0 ? scrollY / maxScroll : 0);
+    header.classList.toggle("is-scrolled", scrollY > 24);
+
+    if (!reduceMotion && hero && scrollY < hero.offsetHeight + 200) {
+      hero.style.setProperty("--hero-text-shift", `${scrollY * 0.18}px`);
+      hero.style.setProperty("--hero-panel-shift", `${scrollY * 0.08}px`);
+      hero.style.setProperty("--hero-bg-shift", `${scrollY * 0.3}px`);
+    }
+
+    ticking = false;
+  }
+
+  window.addEventListener("scroll", () => {
+    if (!ticking) {
+      ticking = true;
+      requestAnimationFrame(onScrollFrame);
+    }
+  }, { passive: true });
+  window.addEventListener("resize", onScrollFrame);
+  onScrollFrame();
+
+  if (reduceMotion || !("IntersectionObserver" in window)) return;
+
+  // --- Mark what should animate in (keeps the HTML untouched) ---
+  function mark(selector, variant = "", extraDelay = 0) {
+    document.querySelectorAll(selector).forEach((el) => {
+      el.classList.add("reveal");
+      if (variant) el.classList.add(variant);
+      if (extraDelay) el.dataset.revealDelay = extraDelay;
+    });
+  }
+
+  mark(".hero-text > *");
+  mark(".hero-panel", "reveal-scale", 350);
+  mark(".section .section-label");
+  mark(".section h2");
+  mark(".section-copy > p, .contact-section > div:first-child > p:not(.section-label)");
+  mark(".feature-card, .skills-layout > div, .certificate-card, .project-filter");
+  mark(".pill-list li", "reveal-pop", 200);
+  mark(".timeline-item", "reveal-left");
+  mark(".experience-item", "reveal-left");
+  mark(".portfolio-project-card", "reveal-scale");
+  mark(".tools-marquee:nth-child(1)", "reveal-left");
+  mark(".tools-marquee:nth-child(2)", "reveal-right");
+  mark(".contact-card", "reveal-right");
+
+  root.classList.add("js-reveal");
+
+  // --- Text decode effect for section labels ---
+  const glyphs = "01<>/\\[]{}#*+=-_";
+
+  function decode(el) {
+    if (!el.dataset.text) el.dataset.text = el.textContent;
+    const finalText = el.dataset.text;
+    const duration = 700;
+    const start = performance.now();
+
+    function frame(now) {
+      const progress = Math.min((now - start) / duration, 1);
+      const settled = Math.floor(progress * finalText.length);
+      let output = finalText.slice(0, settled);
+
+      for (let i = settled; i < finalText.length; i += 1) {
+        output += finalText[i] === " " ? " " : glyphs[Math.floor(Math.random() * glyphs.length)];
+      }
+
+      el.textContent = output;
+      if (progress < 1) requestAnimationFrame(frame);
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  // --- Observer: reveal with a stagger between siblings that enter together ---
+  function reveal(el, delay) {
+    el.style.setProperty("--reveal-delay", `${delay}ms`);
+    el.classList.add("is-visible");
+
+    // Hand transitions back to the element's own hover styles once it's in
+    setTimeout(() => {
+      el.classList.remove("reveal", "reveal-left", "reveal-right", "reveal-scale", "reveal-pop");
+      el.style.removeProperty("--reveal-delay");
+    }, delay + 1700);
+  }
+
+  const observer = new IntersectionObserver((entries) => {
+    const batchCount = new Map();
+
+    entries
+      .filter((entry) => entry.isIntersecting)
+      .forEach((entry) => {
+        const el = entry.target;
+        const parent = el.parentElement;
+        const order = batchCount.get(parent) || 0;
+        batchCount.set(parent, order + 1);
+
+        const step = el.classList.contains("reveal-pop") ? 45 : 110;
+        const delay = Math.min(order, 8) * step + Number(el.dataset.revealDelay || 0);
+        reveal(el, delay);
+        observer.unobserve(el);
+
+        if (el.classList.contains("section-label")) {
+          setTimeout(() => decode(el), delay);
+
+          // The heading starts fully clipped (invisible to the observer),
+          // so it follows its label in instead of being observed itself.
+          const heading = el.nextElementSibling;
+          if (heading && heading.matches("h2.reveal")) {
+            reveal(heading, delay + 140);
+          }
+        }
+      });
+  }, { threshold: 0.12, rootMargin: "0px 0px -8% 0px" });
+
+  document.querySelectorAll(".reveal:not(h2)").forEach((el) => observer.observe(el));
+
+  // --- Re-animate project cards when switching the filter ---
+  document.querySelectorAll(".project-filter button").forEach((button) => {
+    button.addEventListener("click", () => {
+      let index = 0;
+      document.querySelectorAll(".portfolio-project-card").forEach((card) => {
+        card.classList.remove("filter-in");
+        if (card.classList.contains("hidden") || card.classList.contains("reveal")) return;
+        void card.offsetWidth; // restart the animation
+        card.style.setProperty("--filter-delay", `${Math.min(index, 8) * 70}ms`);
+        card.classList.add("filter-in");
+        index += 1;
+      });
+    });
+  });
+})();
