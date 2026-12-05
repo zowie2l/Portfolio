@@ -2158,8 +2158,15 @@ body.modal-open {
    =========================== */
 
 .corridor {
-  height: calc(100vh + var(--scene-count, 16) * 15vh);
+  height: min(100vh, 760px);
+  min-height: 520px;
   margin-top: 8px;
+}
+
+/* The corridor plays on its own, so its stage just fills the box */
+.corridor-stage {
+  position: relative;
+  height: 100%;
 }
 
 .corridor-stage {
@@ -2174,6 +2181,10 @@ body.modal-open {
   right: -50%;
   bottom: 0;
   height: 52%;
+  top: auto;
+  bottom: -90px;
+  padding-bottom: 90px;
+  will-change: transform;
   background-image:
     linear-gradient(rgba(34, 211, 238, 0.45) 1px, transparent 1px),
     linear-gradient(90deg, rgba(139, 92, 246, 0.35) 1px, transparent 1px);
@@ -2306,5 +2317,72 @@ body.modal-open {
 
   .g3d-modal-body {
     padding-top: 0;
+  }
+}
+
+/* Press and hold to pause the corridor */
+.corridor-stage {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.corridor-stage.is-held {
+  cursor: grabbing;
+}
+
+.corridor-stage img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+/* ===========================
+   PHONE PERFORMANCE
+   Blur, big soft shadows and backdrop blur are the expensive bits
+   on mobile GPUs, so phones get lighter versions of the same look.
+   =========================== */
+
+@media (max-width: 700px), (hover: none) {
+  .js-reveal .reveal:not(.is-visible) {
+    filter: none;
+  }
+
+  .site-header,
+  .site-header.is-scrolled {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(6, 11, 22, 0.96);
+  }
+
+  .g3d-card {
+    box-shadow: 0 16px 30px rgba(0, 0, 0, 0.45);
+  }
+
+  .g3d-card::after {
+    display: none;
+  }
+
+  .corridor-tile {
+    box-shadow: none;
+  }
+
+  .corridor-tile img,
+  .corridor-tile svg {
+    filter: none;
+  }
+
+  .corridor-bar {
+    display: none;
+  }
+
+  .g3d-modal {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(2, 8, 23, 0.94);
+  }
+
+  .scroll-progress {
+    box-shadow: none;
   }
 }

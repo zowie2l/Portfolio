@@ -346,7 +346,7 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
     progressBar.style.setProperty("--scroll-progress", maxScroll > 0 ? scrollY / maxScroll : 0);
     header.classList.toggle("is-scrolled", scrollY > 24);
 
-    if (!reduceMotion && hero && scrollY < hero.offsetHeight + 200) {
+    if (!reduceMotion && hero && window.innerWidth >= 700 && scrollY < hero.offsetHeight + 200) {
       hero.style.setProperty("--hero-text-shift", `${scrollY * 0.18}px`);
       hero.style.setProperty("--hero-panel-shift", `${scrollY * 0.08}px`);
       hero.style.setProperty("--hero-bg-shift", `${scrollY * 0.3}px`);
@@ -666,11 +666,26 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
 
     gallery.style.setProperty("--scene-count", cards.length);
     layoutGallery();
+    galleryDirty = true;
   }
+
+  let galleryDirty = true;
+  let lastLookX = null;
+  let lastLookY = null;
 
   function renderGallery() {
     const travel = Math.max(cards.length - 1, 1) * CARD_SPACING + 220;
-    galleryCam = lerp(galleryCam, sceneProgress(gallery) * travel, 0.09);
+    const target = sceneProgress(gallery) * travel;
+    const lookMoved = lastLookX === null
+      || Math.abs(lookX - lastLookX) > 0.002 || Math.abs(lookY - lastLookY) > 0.002;
+
+    // Nothing changed since the last frame: skip all the DOM work
+    if (!galleryDirty && !lookMoved && Math.abs(target - galleryCam) < 0.3) return;
+    galleryDirty = false;
+    lastLookX = lookX;
+    lastLookY = lookY;
+
+    galleryCam = lerp(galleryCam, target, 0.09);
     gStage.style.perspectiveOrigin = `${50 + lookX * 8}% ${50 + lookY * 8}%`;
 
     let focus = null;
@@ -706,6 +721,7 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
       const top = gallery.getBoundingClientRect().top + window.scrollY;
       if (window.scrollY > top) window.scrollTo({ top, behavior: "instant" });
       galleryCam = 0;
+      galleryDirty = true;
     });
   });
 
@@ -819,7 +835,7 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
     <div class="corridor-stage">
       <div class="corridor-floor" aria-hidden="true"></div>
       <div class="corridor-world"></div>
-      ${hudMarkup("Scroll to walk through &darr;")}
+      ${hudMarkup("Press &amp; hold to pause")}
     </div>`;
   marquee.after(corridor);
   corridor.style.setProperty("--scene-count", toolItems.length);
@@ -864,19 +880,50 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
     walls.push({ el: bar, side, z: z - TILE_GAP, kind: "bar" });
   });
 
-  function renderCorridor() {
+  // The corridor walks forward on its own in an endless loop.
+  // Press and hold anywhere on it to glide to a stop; let go to ease back up.
+  const WALK_SPEED = 300; // px per second
+  const corridorLength = toolItems.length * TILE_GAP;
+  let walkSpeed = WALK_SPEED;
+  let targetWalkSpeed = WALK_SPEED;
+  let lastCorridorTime = 0;
+
+  function holdCorridor() {
+    targetWalkSpeed = 0;
+    cStage.classList.add("is-held");
+  }
+
+  function releaseCorridor() {
+    targetWalkSpeed = WALK_SPEED;
+    cStage.classList.remove("is-held");
+  }
+
+  cStage.addEventListener("pointerdown", holdCorridor);
+  ["pointerup", "pointercancel", "pointerleave"].forEach((type) => {
+    cStage.addEventListener(type, releaseCorridor);
+  });
+
+  function renderCorridor(now = performance.now()) {
+    const dt = lastCorridorTime ? Math.min((now - lastCorridorTime) / 1000, 0.05) : 0;
+    lastCorridorTime = now;
+    // Smooth, frame-rate independent ease toward the target speed
+    walkSpeed = lerp(walkSpeed, targetWalkSpeed, 1 - Math.exp(-dt * 3.2));
+    corridorCam = (corridorCam + walkSpeed * dt) % corridorLength;
+
     const mobile = window.innerWidth < 700;
     const halfWidth = mobile ? window.innerWidth * 0.46 : Math.min(window.innerWidth * 0.34, 540);
-    const travel = (toolItems.length - 1) * TILE_GAP + 200;
-    corridorCam = lerp(corridorCam, sceneProgress(corridor) * travel, 0.09);
     cStage.style.perspectiveOrigin = `${50 + lookX * 10}% ${48 + lookY * 8}%`;
-    cFloor.style.backgroundPosition = `50% ${corridorCam * 0.6}px`;
+    // Slide the floor along its own plane; wrapping by one grid cell keeps it seamless
+    cFloor.style.transform = `perspective(360px) rotateX(70deg) translate3d(0, ${(corridorCam * 0.6) % 90}px, 0)`;
 
     let focus = null;
     let focusDistance = Infinity;
 
     walls.forEach((item) => {
-      const z = item.z + corridorCam;
+      if (mobile && item.kind === "bar") return;
+      // Wrap so tiles that pass you reappear at the far end
+      const raw = item.z + corridorCam - 520;
+      const z = (((raw % corridorLength) + corridorLength) % corridorLength) - corridorLength + 520;
       const opacity = Math.min(clamp((z + 4200) / 1500, 0, 1), clamp((520 - z) / 300, 0, 1));
       const angle = -item.side * 72;
 
@@ -910,12 +957,12 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
   ];
   let running = false;
 
-  function loop() {
+  function loop(now) {
     lookX = lerp(lookX, targetLookX, 0.06);
     lookY = lerp(lookY, targetLookY, 0.06);
     const anyVisible = scenes.some((scene) => scene.visible);
     scenes.forEach((scene) => {
-      if (scene.visible) scene.render();
+      if (scene.visible) scene.render(now);
     });
     running = anyVisible;
     if (running) requestAnimationFrame(loop);
@@ -925,6 +972,8 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
     entries.forEach((entry) => {
       const scene = scenes.find((s) => s.el === entry.target);
       scene.visible = entry.isIntersecting;
+      // Don't jump ahead for the time it was off screen
+      if (scene.el === corridor) lastCorridorTime = 0;
     });
     if (!running && scenes.some((scene) => scene.visible)) {
       running = true;
@@ -939,6 +988,7 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
 
   window.addEventListener("resize", () => {
     layoutGallery();
+    galleryDirty = true;
     scenes.forEach((scene) => scene.render());
   });
 })();
