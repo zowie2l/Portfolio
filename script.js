@@ -595,6 +595,7 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
     title: card.querySelector("h3").textContent.trim(),
     images: [...card.querySelectorAll("img")].map((img) => ({ src: img.src, alt: img.alt })),
     details: card.querySelector("details"),
+    url: card.querySelector(".live-preview iframe")?.src,
   }));
 
   const gallery = document.createElement("div");
@@ -636,6 +637,18 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
     });
   }
 
+  // Web projects show the real site in a scaled-down frame instead of a photo
+  function liveShot(tag, project) {
+    const shot = document.createElement(tag);
+    shot.className = "live-shot";
+    const frame = document.createElement("iframe");
+    frame.src = project.url;
+    frame.title = `${project.title} live preview`;
+    frame.tabIndex = -1;
+    shot.append(frame);
+    return shot;
+  }
+
   function buildGallery(category) {
     gWorld.innerHTML = "";
     cards = projects
@@ -647,17 +660,22 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
         el.style.animationDelay = `${-index * 1.7}s`;
         el.setAttribute("aria-label", `Open project: ${project.title}`);
 
-        const img = document.createElement("img");
-        img.src = project.images[0].src;
-        img.alt = "";
-        img.draggable = false;
+        let media;
+        if (project.url) {
+          media = liveShot("span", project);
+        } else {
+          media = document.createElement("img");
+          media.src = project.images[0].src;
+          media.alt = "";
+          media.draggable = false;
+        }
 
         const caption = document.createElement("span");
         caption.className = "g3d-card-caption";
         caption.innerHTML = `<span class="g3d-card-index">${pad(index + 1)}</span><span class="g3d-card-title"></span>`;
         caption.querySelector(".g3d-card-title").textContent = project.title;
 
-        el.append(img, caption);
+        el.append(media, caption);
         el.addEventListener("click", () => openProject(project, el));
         gWorld.append(el);
 
@@ -788,7 +806,18 @@ document.querySelectorAll(".portfolio-project-card details").forEach((details) =
         modalThumbs.append(thumb);
       });
     }
-    showModalImage(0);
+    modal.querySelector(".g3d-modal-media > .live-shot")?.remove();
+    modalImageButton.hidden = Boolean(project.url);
+    if (project.url) {
+      const link = liveShot("a", project);
+      link.href = project.url;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      link.setAttribute("aria-label", `Open ${project.title} live demo`);
+      modalThumbs.before(link);
+    } else {
+      showModalImage(0);
+    }
 
     modal.classList.add("show");
     modal.setAttribute("aria-hidden", "false");
